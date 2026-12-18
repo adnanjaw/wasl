@@ -9,7 +9,7 @@
 For Ubuntu 22.04 or newer, Debian 12 or newer, and Linux Mint, Pop!_OS and others based on them (64-bit PCs):
 
 ```bash
-wget -O /tmp/wasl_amd64.deb https://github.com/adnanjaw/wasl/releases/latest/download/wasl_amd64.deb
+wget -O /tmp/wasl_amd64.deb https://github.com/adnanjaw/wasl/releases/latest/download/wasl_amd64.deb &&
 sudo apt install /tmp/wasl_amd64.deb
 ```
 
