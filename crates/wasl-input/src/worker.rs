@@ -9,11 +9,11 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use evdev::uinput::VirtualDevice;
-use evdev::{AbsInfo, AttributeSet, Device, EventType, InputEvent, KeyCode, UinputAbsSetup};
+use evdev::{AbsInfo, AttributeSet, Device, EventType, InputEvent, KeyCode, RelativeAxisCode, UinputAbsSetup};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 
 use crate::devices::{InputDevice, OWN_PREFIX};
-use crate::remap::{self, Out, Remaps};
+use crate::remap::{self, HeldScrolls, Out, Remaps};
 
 /// Wait at most this long for keys to be released before grabbing: a key held while grabbing
 /// would stay pressed for the desktop.
@@ -59,7 +59,8 @@ impl Drop for Worker {
     }
 }
 
-/// A virtual device that can send everything the real one can, and what the remaps send.
+/// A virtual device that can send everything the real one can, and what the remaps send: a
+/// trackball without a wheel gets one when a button scrolls.
 fn copy_of(source: &Device, remaps: &Remaps) -> io::Result<VirtualDevice> {
     let mut keys = AttributeSet::<KeyCode>::new();
     for key in source.supported_keys().into_iter().flat_map(|k| k.iter()) {
@@ -76,8 +77,17 @@ fn copy_of(source: &Device, remaps: &Remaps) -> io::Result<VirtualDevice> {
         .input_id(source.input_id())
         .with_properties(source.properties())?
         .with_keys(&keys)?;
-    if let Some(axes) = source.supported_relative_axes() {
-        builder = builder.with_relative_axes(axes)?;
+    let mut axes = AttributeSet::<RelativeAxisCode>::new();
+    for axis in source.supported_relative_axes().into_iter().flat_map(|a| a.iter()) {
+        axes.insert(axis);
+    }
+    // Not the smooth wheel too: the desktop would then ignore the notches of a real wheel that
+    // has none. Smooth turns the remaps send are dropped on a device without it.
+    if remap::scrolls(remaps) {
+        axes.insert(RelativeAxisCode::REL_WHEEL);
+    }
+    if axes.iter().next().is_some() {
+        builder = builder.with_relative_axes(&axes)?;
     }
     if let Some(axes) = source.supported_absolute_axes() {
         let state = source.get_abs_state()?;
@@ -128,11 +138,20 @@ fn run(
 ) {
     let fd = source.as_raw_fd();
     let mut frame: Vec<(u16, u16, i32)> = Vec::new();
+    let mut held = HeldScrolls::default();
     while !stop.load(Ordering::Relaxed) {
-        match wait_readable(fd, POLL_MS) {
-            Ok(true) => {}
-            Ok(false) => continue,
+        // A held scroll button wakes us when it is to scroll again
+        let wait = held.wait(Instant::now()).map_or(POLL_MS, |d| d.as_millis().min(POLL_MS as u128) as i32);
+        let readable = match wait_readable(fd, wait) {
+            Ok(readable) => readable,
             Err(_) => break,
+        };
+        let scrolls: Vec<InputEvent> = held.due(Instant::now()).into_iter().filter_map(event_of).collect();
+        if !scrolls.is_empty() && out.emit(&scrolls).is_err() {
+            return;
+        }
+        if !readable {
+            continue;
         }
         let events: Vec<InputEvent> = match source.fetch_events() {
             Ok(events) => events.collect(),
@@ -151,6 +170,7 @@ fn run(
             if captured(capture, &frame) {
                 continue;
             }
+            held.update(remaps, &frame, Instant::now());
             let mut batch = Vec::new();
             for o in remap::translate_frame(remaps, &frame) {
                 match o {
@@ -164,6 +184,13 @@ fn run(
                 return;
             }
         }
+    }
+}
+
+fn event_of(out: Out) -> Option<InputEvent> {
+    match out {
+        Out::Event { type_, code, value } => Some(InputEvent::new(type_, code, value)),
+        Out::Signal(_) => None,
     }
 }
 

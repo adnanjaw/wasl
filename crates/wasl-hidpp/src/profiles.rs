@@ -20,6 +20,9 @@ pub enum RemapAction {
     Command { cmd: String },
     /// The key or button does nothing at all
     Disabled,
+    /// Turns the scroll wheel this many notches: up when positive. Held, it keeps scrolling.
+    /// Only keyboards and mice of any brand do this, through their helper.
+    Scroll { amount: i32 },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

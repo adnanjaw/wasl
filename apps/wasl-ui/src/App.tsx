@@ -348,6 +348,11 @@ export default function App() {
     { label: t.actionWorkspaceLeft, value: "wsleft", action: { type: "key_combo", keys: ["Ctrl", "Alt", "Left"] } },
     { label: t.actionWorkspaceRight, value: "wsright", action: { type: "key_combo", keys: ["Ctrl", "Alt", "Right"] } },
   ].map((a) => ({ ...a, group: t.otherActionsGroup }) as ActionOption);
+  // Only keyboards and mice of any brand: their helper scrolls. A Logitech control cannot.
+  const SCROLL_ACTIONS: ActionOption[] = [
+    { label: t.actionScrollUp, value: "scrollup", action: { type: "scroll", amount: 1 } },
+    { label: t.actionScrollDown, value: "scrolldown", action: { type: "scroll", amount: -1 } },
+  ].map((a) => ({ ...a, group: t.otherActionsGroup }) as ActionOption);
   const CUSTOM_ACTION: ActionOption = {
     label: t.actionCustomCmd,
     value: "custom",
@@ -787,7 +792,8 @@ export default function App() {
                   <div className="pb-8">
                     <GenericButtons
                       deviceId={selectedDevice.id}
-                      options={[...BASIC_ACTIONS, CUSTOM_ACTION, ...AI_ACTIONS]}
+                      // Scrolling right after Default and Turn Off, where it is easy to find
+                      options={[...BASIC_ACTIONS.slice(0, 2), ...SCROLL_ACTIONS, ...BASIC_ACTIONS.slice(2), CUSTOM_ACTION, ...AI_ACTIONS]}
                       saving={saving}
                       t={t}
                       write={(action) => void runWrite(action)}

@@ -11,6 +11,7 @@ export interface ActionOption {
 
 export function sameAction(a: RemapAction, b: RemapAction): boolean {
   if (a.type === "command" && b.type === "command") return a.cmd === b.cmd;
+  if (a.type === "scroll" && b.type === "scroll") return a.amount === b.amount;
   if (a.type === "key_combo" && b.type === "key_combo") {
     return a.keys.join("+").toLowerCase() === b.keys.join("+").toLowerCase();
   }

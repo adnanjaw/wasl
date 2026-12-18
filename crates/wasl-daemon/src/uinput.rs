@@ -110,7 +110,8 @@ impl VirtualInput {
 
     pub fn execute_action(&mut self, action: &RemapAction) {
         match action {
-            RemapAction::Default | RemapAction::Disabled => {}
+            // Scroll is only offered for keyboards and mice of any brand: their helper scrolls
+            RemapAction::Default | RemapAction::Disabled | RemapAction::Scroll { .. } => {}
             RemapAction::KeyCombo { keys } => {
                 let _ = self.send_combo(keys);
             }

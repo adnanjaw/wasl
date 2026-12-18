@@ -42,7 +42,7 @@ Run `make install` again to update, or `make uninstall` to remove it (your setti
 The app also works without the daemon, but then remapped buttons, gestures and app rules do nothing, and other brands are not shown.
 
 **Other brands:**
-- **Keyboards and mice of any brand**, also your laptop's: remap their keys and buttons to a shortcut or a command. A small root helper (`wasl-input`) does this; your other programs still cannot read what you type. See [docs/ROADMAP.md](docs/ROADMAP.md).
+- **Keyboards and mice of any brand**, also your laptop's: remap their keys and buttons to a shortcut, a command or scrolling (handy for a trackball without a wheel, like the Marble Mouse). A small root helper (`wasl-input`) does this; your other programs still cannot read what you type. See [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Gaming mice** (SteelSeries, Roccat, ASUS, Glorious and more): DPI steps, report rate and lights, through libratbag's `ratbagd`, which the package installs.
 - **Every connected Bluetooth device** (headsets, mice, keyboards, phones), with its battery and history when it reports one.
 

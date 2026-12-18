@@ -66,6 +66,9 @@ impl InputProfile {
                     RemapAction::Default => return None,
                     RemapAction::Command { .. } => json!({"type": "signal"}),
                     RemapAction::Disabled => json!({"type": "nothing"}),
+                    // Not a size the helper refuses, also from an edited profile: it would refuse every remap
+                    RemapAction::Scroll { amount } if !scroll_size_ok(*amount) => return None,
+                    RemapAction::Scroll { amount } => json!({"type": "scroll", "amount": amount}),
                     RemapAction::KeyCombo { keys } => {
                         let codes: Vec<u16> = keys.iter().filter_map(|k| key_name_to_code(k)).collect();
                         if codes.is_empty() || codes.len() != keys.len() {
@@ -88,10 +91,22 @@ impl InputProfile {
 /// The left mouse button. It keeps clicking: turned off or remapped, there would be no way left to click.
 pub const BTN_LEFT: u16 = 0x110;
 
+/// Most notches one press may turn the wheel, either way: the helper's limit (wasl-input remap.rs).
+const MAX_SCROLL: i32 = 10;
+
+fn scroll_size_ok(amount: i32) -> bool {
+    amount != 0 && amount.abs() <= MAX_SCROLL
+}
+
 /// Whether a key or button may get this action. Default is always allowed: it gives the key back.
 pub fn check(code: u16, action: &RemapAction) -> Result<(), String> {
     if code == BTN_LEFT && *action != RemapAction::Default {
         return Err("the left mouse button cannot be changed: there would be no way left to click".into());
+    }
+    if let RemapAction::Scroll { amount } = action {
+        if !scroll_size_ok(*amount) {
+            return Err(format!("cannot scroll {amount} notches at once"));
+        }
     }
     Ok(())
 }
@@ -264,6 +279,20 @@ mod tests {
         p.remaps.insert(274, RemapAction::Disabled);
         let sent: serde_json::Value = serde_json::from_str(&p.helper_json()).unwrap();
         assert_eq!(sent, json!({"274": {"type": "nothing"}}));
+    }
+
+    #[test]
+    fn a_scroll_the_helper_would_refuse_is_never_saved_or_sent() {
+        assert!(check(275, &RemapAction::Scroll { amount: 1 }).is_ok());
+        assert!(check(275, &RemapAction::Scroll { amount: -10 }).is_ok());
+        assert!(check(275, &RemapAction::Scroll { amount: 0 }).is_err());
+        assert!(check(275, &RemapAction::Scroll { amount: 11 }).is_err());
+        // One from an edited profile is left out, so the other remaps still work
+        let mut p = InputProfile::default();
+        p.remaps.insert(275, RemapAction::Scroll { amount: 500 });
+        p.remaps.insert(276, RemapAction::Scroll { amount: -1 });
+        let sent: serde_json::Value = serde_json::from_str(&p.helper_json()).unwrap();
+        assert_eq!(sent, json!({"276": {"type": "scroll", "amount": -1}}));
     }
 
     #[test]

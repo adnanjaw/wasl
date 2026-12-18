@@ -25,9 +25,19 @@ export const isRatbagDevice = (d: DeviceView) => d.id.startsWith("ratbag:");
 /** Not a Logitech HID++ device: no HID++ settings, controls or backup to read from it. */
 export const isOtherBrand = (d: DeviceView) => isBatteryOnly(d) || isInputDevice(d) || isRatbagDevice(d);
 
+/** Devices that call themselves something else than the name they are sold under. Only shown: the
+ *  name they report stays the key of their settings, battery history and per-app rules. */
+const PRODUCT_NAMES: Record<string, string> = {
+  // The Marble Mouse (USB 046d:c408) says what it is, not its name
+  "Logitech USB Trackball": "Logitech Marble Mouse",
+  "MX Vertical Advanced Ergonomic Mouse": "Logitech MX Vertical",
+};
+
 /** The name to show: a laptop keyboard calls itself "AT Translated Set 2 keyboard". */
 export const shownName = (d: DeviceView, t: Texts) =>
-  isInputDevice(d) && d.bus === "Built-in" && d.kind === "Keyboard" ? t.builtinKeyboard : d.name;
+  isInputDevice(d) && d.bus === "Built-in" && d.kind === "Keyboard"
+    ? t.builtinKeyboard
+    : (PRODUCT_NAMES[d.name] ?? d.name);
 
 const isCharging = (d: DeviceView) => /^(slow )?charging$/i.test(d.charging_status);
 

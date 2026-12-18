@@ -110,7 +110,9 @@ export type RemapAction =
   | { type: "default" }
   | { type: "key_combo"; keys: string[] }
   | { type: "command"; cmd: string }
-  | { type: "disabled" };
+  | { type: "disabled" }
+  /** Turns the scroll wheel, up when positive; only keyboards and mice of any brand */
+  | { type: "scroll"; amount: number };
 
 export interface AppProfileRule {
   app_match: string;
