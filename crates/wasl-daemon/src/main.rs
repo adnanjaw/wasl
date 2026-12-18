@@ -355,6 +355,9 @@ impl WaslDbus {
         action_json: String,
     ) -> fdo::Result<()> {
         let action: RemapAction = from_json(&action_json)?;
+        if matches!(action, RemapAction::Scroll { .. }) {
+            return Err(fdo::Error::InvalidArgs("only keyboards and mice of any brand can scroll with a button".into()));
+        }
         blocking(move || devices::set_control_remap(&device_id, cid, action)).await
     }
 

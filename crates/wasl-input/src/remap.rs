@@ -1,6 +1,7 @@
 //! What a remapped key turns into. Pure: no devices, so it can be tested.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
@@ -9,6 +10,16 @@ pub const EV_KEY: u16 = 0x01;
 /// along with a remapped one.
 pub const EV_MSC: u16 = 0x04;
 pub const MSC_SCAN: u16 = 0x04;
+pub const EV_REL: u16 = 0x02;
+pub const REL_WHEEL: u16 = 0x08;
+/// The same turn in 120ths of a notch, for mice with a smooth wheel
+pub const REL_WHEEL_HI_RES: u16 = 0x0b;
+
+/// A scroll button held down scrolls again after this long, then at this pace
+pub const SCROLL_REPEAT_DELAY: Duration = Duration::from_millis(400);
+pub const SCROLL_REPEAT_EVERY: Duration = Duration::from_millis(60);
+/// Most notches one press may turn the wheel, either way
+const MAX_SCROLL: i32 = 10;
 
 /// What a remapped key does. Codes are Linux key codes (`input-event-codes.h`).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -20,6 +31,8 @@ pub enum Action {
     Signal,
     /// Nothing at all: the key or button is turned off
     Nothing,
+    /// Turn the scroll wheel this many notches, up when positive. Held, it keeps scrolling.
+    Scroll { amount: i32 },
 }
 
 /// The left mouse button is never remapped or turned off: there would be no way left to click.
@@ -38,8 +51,21 @@ pub enum Out {
 pub fn output_codes(remaps: &Remaps) -> impl Iterator<Item = u16> + '_ {
     remaps.values().flat_map(|action| match action {
         Action::Keys { codes } => codes.as_slice(),
-        Action::Signal | Action::Nothing => &[],
+        Action::Signal | Action::Nothing | Action::Scroll { .. } => &[],
     }).copied()
+}
+
+/// Whether a button scrolls: the virtual device then needs a scroll wheel.
+pub fn scrolls(remaps: &Remaps) -> bool {
+    remaps.values().any(|action| matches!(action, Action::Scroll { .. }))
+}
+
+/// One turn of the wheel. The smooth one only reaches the desktop if the device has it.
+fn wheel(amount: i32) -> [Out; 2] {
+    [
+        Out::Event { type_: EV_REL, code: REL_WHEEL, value: amount },
+        Out::Event { type_: EV_REL, code: REL_WHEEL_HI_RES, value: amount * 120 },
+    ]
 }
 
 /// What one event from the device becomes. Everything that is not remapped passes unchanged.
@@ -54,6 +80,14 @@ pub fn translate(remaps: &Remaps, type_: u16, code: u16, value: i32) -> Vec<Out>
             _ => codes.last().map(|&c| key(c, value)).into_iter().collect(),
         },
         (EV_KEY, Some(Action::Nothing)) => Vec::new(),
+        // Held, it scrolls on through `HeldScrolls`
+        (EV_KEY, Some(Action::Scroll { amount })) => {
+            if value == 1 {
+                wheel(*amount).to_vec()
+            } else {
+                Vec::new()
+            }
+        }
         (EV_KEY, Some(Action::Signal)) => {
             if value == 1 {
                 vec![Out::Signal(code)]
@@ -88,9 +122,54 @@ pub fn parse(json: &str) -> Result<Remaps, String> {
             if code == BTN_LEFT {
                 return Err("the left mouse button cannot be changed".into());
             }
+            if let Action::Scroll { amount } = action {
+                if amount == 0 || amount.abs() > MAX_SCROLL {
+                    return Err(format!("cannot scroll {amount} notches at once"));
+                }
+            }
             Ok((code, action))
         })
         .collect()
+}
+
+/// Scroll buttons held down: they keep scrolling, like a held key repeats. A mouse button sends
+/// no repeats of its own, so this keeps the time.
+#[derive(Debug, Default)]
+pub struct HeldScrolls {
+    /// Button, notches, when it scrolls next
+    held: Vec<(u16, i32, Instant)>,
+}
+
+impl HeldScrolls {
+    /// Notes the scroll buttons a frame presses and releases.
+    pub fn update(&mut self, remaps: &Remaps, frame: &[(u16, u16, i32)], now: Instant) {
+        for &(type_, code, value) in frame {
+            let (EV_KEY, Some(Action::Scroll { amount })) = (type_, remaps.get(&code)) else {
+                continue;
+            };
+            self.held.retain(|&(held, ..)| held != code);
+            if value == 1 {
+                self.held.push((code, *amount, now + SCROLL_REPEAT_DELAY));
+            }
+        }
+    }
+
+    /// The scrolling that is due now.
+    pub fn due(&mut self, now: Instant) -> Vec<Out> {
+        let mut out = Vec::new();
+        for (_, amount, next) in &mut self.held {
+            if *next <= now {
+                out.extend(wheel(*amount));
+                *next = now + SCROLL_REPEAT_EVERY;
+            }
+        }
+        out
+    }
+
+    /// How long until the next scroll, while a scroll button is held.
+    pub fn wait(&self, now: Instant) -> Option<Duration> {
+        self.held.iter().map(|&(.., next)| next.saturating_duration_since(now)).min()
+    }
 }
 
 #[cfg(test)]
@@ -158,6 +237,51 @@ mod tests {
         assert!(parse(r#"{"272": {"type": "signal"}}"#).is_err());
         assert!(parse(r#"{"272": {"type": "keys", "codes": [46]}}"#).is_err());
         assert!(parse(r#"{"273": {"type": "nothing"}}"#).is_ok());
+    }
+
+    #[test]
+    fn a_scroll_button_turns_the_wheel_once_per_press() {
+        let r = parse(r#"{"275": {"type": "scroll", "amount": -1}, "276": {"type": "scroll", "amount": 1}}"#).unwrap();
+        let down = [Out::Event { type_: EV_REL, code: REL_WHEEL, value: -1 }, Out::Event { type_: EV_REL, code: REL_WHEEL_HI_RES, value: -120 }];
+        assert_eq!(translate(&r, EV_KEY, BTN_SIDE, 1), down);
+        assert!(translate(&r, EV_KEY, BTN_SIDE, 0).is_empty());
+        assert_eq!(keys(&translate(&r, EV_KEY, 0x114, 1)), [(REL_WHEEL, 1), (REL_WHEEL_HI_RES, 120)]);
+        // The button's scan code goes, and the virtual device needs a wheel
+        let frame = [(EV_MSC, MSC_SCAN, 0x90004), (EV_KEY, BTN_SIDE, 1)];
+        assert_eq!(translate_frame(&r, &frame), down);
+        assert!(scrolls(&r));
+        assert!(!scrolls(&remaps()));
+        assert_eq!(output_codes(&r).count(), 0);
+    }
+
+    #[test]
+    fn a_held_scroll_button_keeps_scrolling_until_released() {
+        let r = parse(r#"{"275": {"type": "scroll", "amount": -1}}"#).unwrap();
+        let mut held = HeldScrolls::default();
+        let t0 = Instant::now();
+        assert_eq!(held.wait(t0), None);
+        held.update(&r, &[(EV_KEY, BTN_SIDE, 1)], t0);
+        // The press itself scrolled once: nothing more until the delay is over
+        assert!(held.due(t0 + SCROLL_REPEAT_DELAY / 2).is_empty());
+        assert_eq!(held.wait(t0), Some(SCROLL_REPEAT_DELAY));
+        let t1 = t0 + SCROLL_REPEAT_DELAY;
+        assert_eq!(keys(&held.due(t1)), [(REL_WHEEL, -1), (REL_WHEEL_HI_RES, -120)]);
+        assert!(held.due(t1).is_empty(), "not twice for the same moment");
+        assert_eq!(held.due(t1 + SCROLL_REPEAT_EVERY).len(), 2);
+        held.update(&r, &[(EV_KEY, BTN_SIDE, 0)], t1 + SCROLL_REPEAT_EVERY);
+        assert_eq!(held.wait(t1), None);
+        assert!(held.due(t1 + SCROLL_REPEAT_DELAY * 10).is_empty());
+        // Other keys and buttons are not held scrolls
+        held.update(&r, &[(EV_KEY, BTN_MIDDLE, 1), (0x02, BTN_SIDE, 1)], t1);
+        assert_eq!(held.wait(t1), None);
+    }
+
+    #[test]
+    fn scrolling_has_a_sensible_size() {
+        assert!(parse(r#"{"275": {"type": "scroll", "amount": 0}}"#).is_err());
+        assert!(parse(r#"{"275": {"type": "scroll", "amount": 500}}"#).is_err());
+        assert!(parse(r#"{"275": {"type": "scroll", "amount": -3}}"#).is_ok());
+        assert!(parse(r#"{"272": {"type": "scroll", "amount": 1}}"#).is_err(), "not the left button");
     }
 
     #[test]

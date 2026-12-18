@@ -240,7 +240,8 @@ impl Buttons<'_> {
     fn perform(&mut self, action: &RemapAction) {
         eprintln!("listener: {}: {action:?}", self.device_name);
         match action {
-            RemapAction::Default | RemapAction::Disabled => {}
+            // Scroll is only offered for keyboards and mice of any brand: their helper scrolls
+            RemapAction::Default | RemapAction::Disabled | RemapAction::Scroll { .. } => {}
             RemapAction::Command { cmd } => run_command(cmd),
             RemapAction::KeyCombo { keys } => {
                 if self.vdev.is_none() {

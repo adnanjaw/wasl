@@ -66,6 +66,7 @@ impl InputProfile {
                     RemapAction::Default => return None,
                     RemapAction::Command { .. } => json!({"type": "signal"}),
                     RemapAction::Disabled => json!({"type": "nothing"}),
+                    RemapAction::Scroll { amount } => json!({"type": "scroll", "amount": amount}),
                     RemapAction::KeyCombo { keys } => {
                         let codes: Vec<u16> = keys.iter().filter_map(|k| key_name_to_code(k)).collect();
                         if codes.is_empty() || codes.len() != keys.len() {
