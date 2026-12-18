@@ -7,7 +7,9 @@ pub struct ConflictingProcess {
     pub name: String,
 }
 
-const CONFLICTING_NAMES: &[&str] = &["solaar", "logid", "ratbagd"];
+/// Not `ratbagd`: the .deb installs it for gaming mice, it starts when Wasl asks it for one, and it
+/// changes a mouse only when a program asks it to.
+const CONFLICTING_NAMES: &[&str] = &["solaar", "logid"];
 
 /// Scan `/proc` for running Logitech/input daemons that may contend for `/dev/hidraw*`.
 pub fn detect_conflicting_daemons() -> Vec<ConflictingProcess> {
@@ -72,5 +74,6 @@ mod tests {
         assert_eq!(conflicting_program(b"/usr/bin/logid\0"), Some("logid"));
         assert_eq!(conflicting_program(b"vim\0/usr/share/solaar/keys.py\0"), None);
         assert_eq!(conflicting_program(b"sh\0-c\0grep solaar x\0"), None);
+        assert_eq!(conflicting_program(b"/usr/bin/ratbagd\0"), None);
     }
 }
