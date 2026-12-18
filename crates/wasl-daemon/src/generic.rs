@@ -59,6 +59,8 @@ impl InputProfile {
         let remaps: serde_json::Map<String, serde_json::Value> = self
             .remaps
             .iter()
+            // Never the left button, also from a profile saved before that was refused
+            .filter(|(code, _)| **code != BTN_LEFT)
             .filter_map(|(code, action)| {
                 let action = match action {
                     RemapAction::Default => return None,
@@ -83,13 +85,13 @@ impl InputProfile {
     }
 }
 
-/// The left mouse button. It cannot be turned off: there would be no way left to click.
+/// The left mouse button. It keeps clicking: turned off or remapped, there would be no way left to click.
 pub const BTN_LEFT: u16 = 0x110;
 
-/// Whether a key or button may get this action.
+/// Whether a key or button may get this action. Default is always allowed: it gives the key back.
 pub fn check(code: u16, action: &RemapAction) -> Result<(), String> {
-    if code == BTN_LEFT && *action == RemapAction::Disabled {
-        return Err("the left mouse button cannot be turned off".into());
+    if code == BTN_LEFT && *action != RemapAction::Default {
+        return Err("the left mouse button cannot be changed: there would be no way left to click".into());
     }
     Ok(())
 }
@@ -250,10 +252,18 @@ mod tests {
     }
 
     #[test]
-    fn the_left_button_cannot_be_turned_off() {
+    fn the_left_button_cannot_be_changed() {
         assert!(check(BTN_LEFT, &RemapAction::Disabled).is_err());
-        assert!(check(BTN_LEFT, &RemapAction::KeyCombo { keys: vec!["Back".into()] }).is_ok());
+        assert!(check(BTN_LEFT, &RemapAction::KeyCombo { keys: vec!["Back".into()] }).is_err());
+        assert!(check(BTN_LEFT, &RemapAction::Command { cmd: "true".into() }).is_err());
+        assert!(check(BTN_LEFT, &RemapAction::Default).is_ok());
         assert!(check(274, &RemapAction::Disabled).is_ok());
+        // A left-button remap saved before this was refused never reaches the helper
+        let mut p = InputProfile::default();
+        p.remaps.insert(BTN_LEFT, RemapAction::KeyCombo { keys: vec!["Ctrl".into(), "C".into()] });
+        p.remaps.insert(274, RemapAction::Disabled);
+        let sent: serde_json::Value = serde_json::from_str(&p.helper_json()).unwrap();
+        assert_eq!(sent, json!({"274": {"type": "nothing"}}));
     }
 
     #[test]

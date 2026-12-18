@@ -22,7 +22,7 @@ pub enum Action {
     Nothing,
 }
 
-/// The left mouse button is never turned off: there would be no way left to click.
+/// The left mouse button is never remapped or turned off: there would be no way left to click.
 const BTN_LEFT: u16 = 0x110;
 
 /// Remaps of one device, by the code of the key or button that is remapped.
@@ -85,8 +85,8 @@ pub fn parse(json: &str) -> Result<Remaps, String> {
     raw.into_iter()
         .map(|(code, action)| {
             let code = code.parse::<u16>().map_err(|_| format!("not a key code: {code}"))?;
-            if code == BTN_LEFT && action == Action::Nothing {
-                return Err("the left mouse button cannot be turned off".into());
+            if code == BTN_LEFT {
+                return Err("the left mouse button cannot be changed".into());
             }
             Ok((code, action))
         })
@@ -153,9 +153,11 @@ mod tests {
     }
 
     #[test]
-    fn the_left_button_cannot_be_turned_off() {
+    fn the_left_button_cannot_be_changed() {
         assert!(parse(r#"{"272": {"type": "nothing"}}"#).is_err());
-        assert!(parse(r#"{"272": {"type": "signal"}}"#).is_ok());
+        assert!(parse(r#"{"272": {"type": "signal"}}"#).is_err());
+        assert!(parse(r#"{"272": {"type": "keys", "codes": [46]}}"#).is_err());
+        assert!(parse(r#"{"273": {"type": "nothing"}}"#).is_ok());
     }
 
     #[test]

@@ -6,7 +6,8 @@ import type { TRANSLATIONS } from "../i18n";
 import { keyName } from "../keyNames";
 import { ActionMenu, sameAction, type ActionOption } from "./ActionMenu";
 
-/** The left mouse button cannot be turned off: there would be no way left to click. */
+/** The left mouse button cannot be changed: there would be no way left to click. A remap saved
+ * before that was refused can only be set back to Default. */
 const BTN_LEFT = 272;
 
 interface InputProfile {
@@ -40,6 +41,8 @@ export function GenericButtons({
   const [profile, setProfile] = useState<InputProfile | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [missed, setMissed] = useState(false);
+  /** The left button was pressed: it cannot be changed */
+  const [leftPressed, setLeftPressed] = useState(false);
   /** Pressed, but no action chosen yet */
   const [pending, setPending] = useState<number | null>(null);
   const [customFor, setCustomFor] = useState<number | null>(null);
@@ -71,9 +74,11 @@ export function GenericButtons({
   const capture = async () => {
     setCapturing(true);
     setMissed(false);
+    setLeftPressed(false);
     try {
       const code = await invoke<number>("capture_input_key", { deviceId });
-      if (code) setPending(code);
+      if (code === BTN_LEFT) setLeftPressed(true);
+      else if (code) setPending(code);
       else setMissed(true);
     } catch {
       setMissed(true);
@@ -116,7 +121,7 @@ export function GenericButtons({
                 <ActionMenu
                   value={valueOf(action)}
                   disabled={saving}
-                  options={code === BTN_LEFT ? options.filter((o) => o.action.type !== "disabled") : options}
+                  options={code === BTN_LEFT ? options.filter((o) => o.action.type === "default") : options}
                   onSelect={(value) => {
                     if (value === "custom") {
                       setCustomFor(code);
@@ -176,6 +181,7 @@ export function GenericButtons({
           {capturing ? t.genericPress : t.genericAdd}
         </button>
         {missed && <span className="text-[12px] text-[#FF9500]">{t.genericMissed}</span>}
+        {leftPressed && <span className="text-[12px] text-[#FF9500]">{t.genericLeftButton}</span>}
       </div>
     </section>
   );
