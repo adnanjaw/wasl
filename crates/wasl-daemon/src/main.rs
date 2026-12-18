@@ -380,6 +380,11 @@ impl WaslDbus {
             .map_err(|e| fdo::Error::Failed(e.to_string()))
     }
 
+    /// The buttons a mouse of any brand says it has, except the left one. Empty for keyboards.
+    async fn list_input_buttons(&self, device_id: String) -> Vec<u16> {
+        tokio::task::spawn_blocking(move || generic::mouse_buttons(&device_id)).await.unwrap_or_default()
+    }
+
     /// The next key or button pressed on a keyboard or mouse of any brand; 0 after 15 seconds.
     async fn capture_input_key(&self, device_id: String) -> fdo::Result<u16> {
         let code = generic::capture(self.helper_bus()?, &device_id)

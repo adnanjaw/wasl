@@ -121,26 +121,65 @@ pub async fn apply(bus: &Connection, device_id: &str, profile: &InputProfile) ->
 }
 
 /// The next key pressed on a device, or `None` after 15 seconds without one.
-/// Vendor and product of each keyboard and mouse node, under the helper's ID for it. From sysfs, so
-/// a mouse can be matched with what ratbagd knows of it.
-pub fn usb_ids() -> HashMap<String, (u16, u16)> {
+/// Every input node in sysfs, under the helper's ID for it (wasl-input devices::id_of).
+fn sysfs_nodes() -> Vec<(String, PathBuf)> {
     let Ok(dir) = std::fs::read_dir("/sys/class/input") else {
-        return HashMap::new();
+        return Vec::new();
     };
     dir.flatten()
         .filter(|entry| entry.file_name().to_string_lossy().starts_with("input"))
-        .filter_map(|entry| {
+        .map(|entry| {
             let node = entry.path();
-            let read = |file: &str| std::fs::read_to_string(node.join(file)).map(|s| s.trim().to_string()).unwrap_or_default();
-            let name = read("name");
-            let vendor = u16::from_str_radix(&read("id/vendor"), 16).ok()?;
-            let product = u16::from_str_radix(&read("id/product"), 16).ok()?;
-            let (uniq, phys) = (read("uniq"), read("phys"));
-            // The same ID as the helper gives it (wasl-input devices::id_of)
+            let (name, uniq, phys) = (read_sysfs(&node, "name"), read_sysfs(&node, "uniq"), read_sysfs(&node, "phys"));
             let place = if uniq.is_empty() { phys } else { uniq };
-            Some((format!("{ID_PREFIX}{place}:{name}"), (vendor, product)))
+            (format!("{ID_PREFIX}{place}:{name}"), node)
         })
         .collect()
+}
+
+fn read_sysfs(node: &std::path::Path, file: &str) -> String {
+    std::fs::read_to_string(node.join(file)).map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
+/// Vendor and product of each keyboard and mouse node, under the helper's ID for it. From sysfs, so
+/// a mouse can be matched with what ratbagd knows of it.
+pub fn usb_ids() -> HashMap<String, (u16, u16)> {
+    sysfs_nodes()
+        .into_iter()
+        .filter_map(|(id, node)| {
+            let vendor = u16::from_str_radix(&read_sysfs(&node, "id/vendor"), 16).ok()?;
+            let product = u16::from_str_radix(&read_sysfs(&node, "id/product"), 16).ok()?;
+            Some((id, (vendor, product)))
+        })
+        .collect()
+}
+
+/// Right, middle, side and the other mouse buttons a mouse says it has, so the app can list them
+/// like it lists a Logitech mouse's buttons. Many mice name a few more than they really have. Never
+/// the left button: nobody should lose clicking by accident. Nothing for keyboards: they name every
+/// key there is, so you press the one you want instead.
+pub fn mouse_buttons(device_id: &str) -> Vec<u16> {
+    let Some((_, node)) = sysfs_nodes().into_iter().find(|(id, _)| id == device_id) else {
+        return Vec::new();
+    };
+    let rel = parse_bitmap(&read_sysfs(&node, "capabilities/rel"));
+    if !has_bit(&rel, 0) {
+        return Vec::new(); // no REL_X: not a mouse
+    }
+    let keys = parse_bitmap(&read_sysfs(&node, "capabilities/key"));
+    (BTN_RIGHT..=BTN_TASK).filter(|&code| has_bit(&keys, code)).collect()
+}
+
+const BTN_RIGHT: u16 = 0x111;
+const BTN_TASK: u16 = 0x117;
+
+/// A sysfs capability bitmap: 64-bit words in hex, the highest first ("70000 0 0 0 0").
+fn parse_bitmap(text: &str) -> Vec<u64> {
+    text.split_whitespace().rev().map(|word| u64::from_str_radix(word, 16).unwrap_or(0)).collect()
+}
+
+fn has_bit(words: &[u64], bit: u16) -> bool {
+    words.get(usize::from(bit / 64)).is_some_and(|word| word & (1 << (bit % 64)) != 0)
 }
 
 pub async fn capture(bus: &Connection, device_id: &str) -> zbus::Result<Option<u16>> {
@@ -194,6 +233,29 @@ mod tests {
         let mut p = InputProfile::default();
         p.remaps.insert(58, RemapAction::KeyCombo { keys: vec!["Ctrl".into(), "Nonsense".into()] });
         assert_eq!(p.helper_json(), "{}");
+    }
+
+    #[test]
+    fn reads_which_buttons_a_mouse_names() {
+        // A PS/2 mouse: left, right, middle
+        let keys = parse_bitmap("70000 0 0 0 0");
+        assert!(has_bit(&keys, 0x110) && has_bit(&keys, BTN_RIGHT) && has_bit(&keys, 0x112));
+        assert!(!has_bit(&keys, 0x113) && !has_bit(&keys, 30));
+        let rel = parse_bitmap("103");
+        assert!(has_bit(&rel, 0) && has_bit(&rel, 1) && has_bit(&rel, 8));
+        assert!(!has_bit(&parse_bitmap(""), 0));
+    }
+
+    /// Against this computer's mice: `cargo test -p wasl-daemon -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn lists_the_buttons_of_this_computers_mice() {
+        for (id, _) in sysfs_nodes() {
+            let buttons = mouse_buttons(&id);
+            if !buttons.is_empty() {
+                eprintln!("{id}: {buttons:?}");
+            }
+        }
     }
 
     #[test]

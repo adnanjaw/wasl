@@ -102,6 +102,7 @@ trait WaslDaemon {
     async fn get_input_profile(&self, device_id: &str) -> zbus::Result<String>;
     async fn set_input_remap(&self, device_id: &str, code: u16, action_json: &str) -> zbus::Result<()>;
     async fn capture_input_key(&self, device_id: &str) -> zbus::Result<u16>;
+    async fn list_input_buttons(&self, device_id: &str) -> zbus::Result<Vec<u16>>;
     async fn get_ratbag_settings(&self, device_id: &str) -> zbus::Result<String>;
     async fn set_ratbag(&self, device_id: &str, change_json: &str) -> zbus::Result<()>;
     #[zbus(signal)]
@@ -419,6 +420,12 @@ async fn set_input_remap(device_id: String, code: u16, action: RemapAction) -> R
     daemon().await?.set_input_remap(&device_id, code, &json).await.map_err(|e| e.to_string())
 }
 
+/// The buttons a mouse of any brand says it has, except the left one.
+#[tauri::command]
+async fn list_input_buttons(device_id: String) -> Result<Vec<u16>, String> {
+    daemon().await?.list_input_buttons(&device_id).await.map_err(|e| e.to_string())
+}
+
 /// What a gaming mouse stores in itself (DPI steps, report rate, lights); None when ratbagd does not
 /// know it.
 #[tauri::command]
@@ -633,6 +640,7 @@ fn main() {
             set_control_remap,
             get_input_profile,
             get_ratbag_settings,
+            list_input_buttons,
             set_ratbag,
             set_input_remap,
             capture_input_key,

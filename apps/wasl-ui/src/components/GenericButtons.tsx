@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Keyboard, Plus } from "lucide-react";
+import { Keyboard, Mouse, Plus } from "lucide-react";
 import type { RemapAction } from "../types";
 import type { TRANSLATIONS } from "../i18n";
 import { keyName } from "../keyNames";
@@ -12,9 +12,13 @@ interface InputProfile {
   remaps: Record<string, RemapAction>;
 }
 
+/** What a mouse button does on Default: the Logitech control with the same default (see i18n). */
+const DEFAULT_OF: Record<number, number> = { 273: 81, 274: 82, 275: 83, 276: 86, 277: 86, 278: 83 };
+
 /**
- * Keys and buttons of a keyboard or mouse of any brand. Unlike Logitech devices it cannot say
- * which keys it has, so you press the one you want to change.
+ * Keys and buttons of a keyboard or mouse of any brand. A mouse names its buttons (a few more than
+ * it may have), so they are listed like a Logitech mouse's. A keyboard names every key there is, so
+ * you press the one you want to change.
  */
 export function GenericButtons({
   deviceId,
@@ -37,6 +41,8 @@ export function GenericButtons({
   const [pending, setPending] = useState<number | null>(null);
   const [customFor, setCustomFor] = useState<number | null>(null);
   const [customText, setCustomText] = useState("");
+  /** The mouse buttons it names, except the left one; empty for a keyboard */
+  const [buttons, setButtons] = useState<number[]>([]);
 
   const reload = useCallback(
     () =>
@@ -49,7 +55,8 @@ export function GenericButtons({
     setPending(null);
     setCustomFor(null);
     void reload();
-  }, [reload]);
+    invoke<number[]>("list_input_buttons", { deviceId }).then(setButtons, () => setButtons([]));
+  }, [reload, deviceId]);
 
   const set = (code: number, action: RemapAction) =>
     write(async () => {
@@ -73,7 +80,9 @@ export function GenericButtons({
   };
 
   const remaps = profile?.remaps ?? {};
-  const codes = Object.keys(remaps).map(Number);
+  // Its own buttons first, then other keys that were changed, then the one just pressed
+  const codes = [...buttons];
+  for (const code of Object.keys(remaps).map(Number)) if (!codes.includes(code)) codes.push(code);
   if (pending !== null && !codes.includes(pending)) codes.push(pending);
 
   const valueOf = (a?: RemapAction) =>
@@ -94,7 +103,11 @@ export function GenericButtons({
             <div key={code} className="px-4 py-3 space-y-2">
               <div className="flex items-center justify-between gap-3">
                 <span className="inline-flex items-center gap-2 text-[13.5px] font-medium">
-                  <Keyboard className="w-4 h-4 text-[#86868B]" />
+                  {code >= 272 && code <= 279 ? (
+                    <Mouse className="w-4 h-4 text-[#86868B]" />
+                  ) : (
+                    <Keyboard className="w-4 h-4 text-[#86868B]" />
+                  )}
                   {keyName(code)}
                 </span>
                 <ActionMenu
@@ -113,6 +126,11 @@ export function GenericButtons({
                   }}
                 />
               </div>
+              {!action && DEFAULT_OF[code] !== undefined && t.defaultActions[DEFAULT_OF[code]] && (
+                <div className="text-[12px] text-[#86868B]">
+                  {t.defaultPrefix} {t.defaultActions[DEFAULT_OF[code]]}
+                </div>
+              )}
               {action?.type === "command" && customFor !== code && (
                 <div dir="ltr" className="text-[11px] text-[#86868B] truncate text-end">{action.cmd}</div>
               )}
