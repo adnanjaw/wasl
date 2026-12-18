@@ -137,6 +137,7 @@ export const TRANSLATIONS = {
     noControls: "No programmable controls reported by this device.",
     controlLabel: "Unknown key",
     actionDefault: "Device Default",
+    actionDisabled: "Turn Off",
     defaultPrefix: "Default:",
     /** What a button does on Default, by control ID. Only buttons whose default is sure. */
     defaultActions: {
@@ -367,6 +368,7 @@ export const TRANSLATIONS = {
     noControls: "لا توجد أزرار قابلة للتخصيص في هذا الجهاز.",
     controlLabel: "زر غير معروف",
     actionDefault: "الافتراضي للجهاز",
+    actionDisabled: "تعطيل",
     defaultPrefix: "الافتراضي:",
     defaultActions: {
       80: "نقرة يسرى",

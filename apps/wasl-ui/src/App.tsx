@@ -329,6 +329,7 @@ export default function App() {
   }));
   const BASIC_ACTIONS: ActionOption[] = [
     { label: t.actionDefault, value: "default", action: { type: "default" } },
+    { label: t.actionDisabled, value: "disabled", action: { type: "disabled" } },
     { label: t.actionCopy, value: "copy", action: { type: "key_combo", keys: ["Ctrl", "C"] } },
     { label: t.actionPaste, value: "paste", action: { type: "key_combo", keys: ["Ctrl", "V"] } },
     { label: t.actionUndo, value: "undo", action: { type: "key_combo", keys: ["Ctrl", "Z"] } },

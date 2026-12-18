@@ -63,6 +63,7 @@ impl InputProfile {
                 let action = match action {
                     RemapAction::Default => return None,
                     RemapAction::Command { .. } => json!({"type": "signal"}),
+                    RemapAction::Disabled => json!({"type": "nothing"}),
                     RemapAction::KeyCombo { keys } => {
                         let codes: Vec<u16> = keys.iter().filter_map(|k| key_name_to_code(k)).collect();
                         if codes.is_empty() || codes.len() != keys.len() {
@@ -80,6 +81,17 @@ impl InputProfile {
     pub fn has_remaps(&self) -> bool {
         self.remaps.values().any(|a| !matches!(a, RemapAction::Default))
     }
+}
+
+/// The left mouse button. It cannot be turned off: there would be no way left to click.
+pub const BTN_LEFT: u16 = 0x110;
+
+/// Whether a key or button may get this action.
+pub fn check(code: u16, action: &RemapAction) -> Result<(), String> {
+    if code == BTN_LEFT && *action == RemapAction::Disabled {
+        return Err("the left mouse button cannot be turned off".into());
+    }
+    Ok(())
 }
 
 fn profile_path(device_name: &str) -> Option<PathBuf> {
@@ -226,6 +238,22 @@ mod tests {
         assert_eq!(sent, json!({"58": {"type": "keys", "codes": [29, 46]}, "275": {"type": "signal"}}));
         assert!(!p.helper_json().contains("flameshot"));
         assert!(p.has_remaps());
+    }
+
+    #[test]
+    fn a_turned_off_button_reaches_the_helper_as_nothing() {
+        let mut p = InputProfile::default();
+        p.remaps.insert(274, RemapAction::Disabled);
+        let sent: serde_json::Value = serde_json::from_str(&p.helper_json()).unwrap();
+        assert_eq!(sent, json!({"274": {"type": "nothing"}}));
+        assert!(p.has_remaps());
+    }
+
+    #[test]
+    fn the_left_button_cannot_be_turned_off() {
+        assert!(check(BTN_LEFT, &RemapAction::Disabled).is_err());
+        assert!(check(BTN_LEFT, &RemapAction::KeyCombo { keys: vec!["Back".into()] }).is_ok());
+        assert!(check(274, &RemapAction::Disabled).is_ok());
     }
 
     #[test]

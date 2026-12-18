@@ -367,6 +367,7 @@ impl WaslDbus {
     /// What a key or button of a keyboard or mouse of any brand does. `default` gives it back.
     async fn set_input_remap(&self, device_id: String, code: u16, action_json: String) -> fdo::Result<()> {
         let action: RemapAction = from_json(&action_json)?;
+        generic::check(code, &action).map_err(fdo::Error::InvalidArgs)?;
         let name = self.input_name(&device_id).await?;
         let mut profile = generic::load(&name);
         if action == RemapAction::Default {

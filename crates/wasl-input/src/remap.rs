@@ -18,7 +18,12 @@ pub enum Action {
     Keys { codes: Vec<u16> },
     /// Nothing for the desktop: the user's `wasld` is told, and runs a command as the user
     Signal,
+    /// Nothing at all: the key or button is turned off
+    Nothing,
 }
+
+/// The left mouse button is never turned off: there would be no way left to click.
+const BTN_LEFT: u16 = 0x110;
 
 /// Remaps of one device, by the code of the key or button that is remapped.
 pub type Remaps = HashMap<u16, Action>;
@@ -33,7 +38,7 @@ pub enum Out {
 pub fn output_codes(remaps: &Remaps) -> impl Iterator<Item = u16> + '_ {
     remaps.values().flat_map(|action| match action {
         Action::Keys { codes } => codes.as_slice(),
-        Action::Signal => &[],
+        Action::Signal | Action::Nothing => &[],
     }).copied()
 }
 
@@ -48,6 +53,7 @@ pub fn translate(remaps: &Remaps, type_: u16, code: u16, value: i32) -> Vec<Out>
             // Holding Ctrl+C repeats the C, with Ctrl still down
             _ => codes.last().map(|&c| key(c, value)).into_iter().collect(),
         },
+        (EV_KEY, Some(Action::Nothing)) => Vec::new(),
         (EV_KEY, Some(Action::Signal)) => {
             if value == 1 {
                 vec![Out::Signal(code)]
@@ -77,7 +83,13 @@ pub fn parse(json: &str) -> Result<Remaps, String> {
     }
     let raw: HashMap<String, Action> = serde_json::from_str(json).map_err(|e| e.to_string())?;
     raw.into_iter()
-        .map(|(code, action)| Ok((code.parse::<u16>().map_err(|_| format!("not a key code: {code}"))?, action)))
+        .map(|(code, action)| {
+            let code = code.parse::<u16>().map_err(|_| format!("not a key code: {code}"))?;
+            if code == BTN_LEFT && action == Action::Nothing {
+                return Err("the left mouse button cannot be turned off".into());
+            }
+            Ok((code, action))
+        })
         .collect()
 }
 
@@ -97,6 +109,7 @@ mod tests {
     const KEY_C: u16 = 46;
     const KEY_A: u16 = 30;
     const BTN_SIDE: u16 = 0x113;
+    const BTN_MIDDLE: u16 = 0x112;
 
     fn remaps() -> Remaps {
         parse(r#"{"58": {"type": "keys", "codes": [29, 46]}, "275": {"type": "signal"}}"#).unwrap()
@@ -125,6 +138,24 @@ mod tests {
         assert_eq!(translate(&r, EV_KEY, BTN_SIDE, 1), [Out::Signal(BTN_SIDE)]);
         assert!(translate(&r, EV_KEY, BTN_SIDE, 2).is_empty());
         assert!(translate(&r, EV_KEY, BTN_SIDE, 0).is_empty());
+    }
+
+    #[test]
+    fn a_turned_off_button_sends_nothing_and_signals_nothing() {
+        let r = parse(r#"{"274": {"type": "nothing"}}"#).unwrap();
+        for value in [1, 2, 0] {
+            assert!(translate(&r, EV_KEY, BTN_MIDDLE, value).is_empty());
+        }
+        // Its scan code goes too, the rest of the frame stays
+        let frame = [(EV_MSC, MSC_SCAN, 0x90003), (EV_KEY, BTN_MIDDLE, 1), (0x02, 0x00, 4)];
+        assert_eq!(translate_frame(&r, &frame), [Out::Event { type_: 0x02, code: 0x00, value: 4 }]);
+        assert_eq!(output_codes(&r).count(), 0);
+    }
+
+    #[test]
+    fn the_left_button_cannot_be_turned_off() {
+        assert!(parse(r#"{"272": {"type": "nothing"}}"#).is_err());
+        assert!(parse(r#"{"272": {"type": "signal"}}"#).is_ok());
     }
 
     #[test]

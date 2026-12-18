@@ -6,6 +6,9 @@ import type { TRANSLATIONS } from "../i18n";
 import { keyName } from "../keyNames";
 import { ActionMenu, sameAction, type ActionOption } from "./ActionMenu";
 
+/** The left mouse button cannot be turned off: there would be no way left to click. */
+const BTN_LEFT = 272;
+
 interface InputProfile {
   device_name: string;
   /** By Linux key code */
@@ -113,7 +116,7 @@ export function GenericButtons({
                 <ActionMenu
                   value={valueOf(action)}
                   disabled={saving}
-                  options={options}
+                  options={code === BTN_LEFT ? options.filter((o) => o.action.type !== "disabled") : options}
                   onSelect={(value) => {
                     if (value === "custom") {
                       setCustomFor(code);

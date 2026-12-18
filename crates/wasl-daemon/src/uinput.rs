@@ -110,7 +110,7 @@ impl VirtualInput {
 
     pub fn execute_action(&mut self, action: &RemapAction) {
         match action {
-            RemapAction::Default => {}
+            RemapAction::Default | RemapAction::Disabled => {}
             RemapAction::KeyCombo { keys } => {
                 let _ = self.send_combo(keys);
             }

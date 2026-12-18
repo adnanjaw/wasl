@@ -109,7 +109,8 @@ export interface GestureMappings {
 export type RemapAction =
   | { type: "default" }
   | { type: "key_combo"; keys: string[] }
-  | { type: "command"; cmd: string };
+  | { type: "command"; cmd: string }
+  | { type: "disabled" };
 
 export interface AppProfileRule {
   app_match: string;

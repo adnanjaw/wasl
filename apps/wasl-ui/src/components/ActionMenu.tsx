@@ -14,7 +14,7 @@ export function sameAction(a: RemapAction, b: RemapAction): boolean {
   if (a.type === "key_combo" && b.type === "key_combo") {
     return a.keys.join("+").toLowerCase() === b.keys.join("+").toLowerCase();
   }
-  return a.type === b.type && a.type === "default";
+  return a.type === b.type && (a.type === "default" || a.type === "disabled");
 }
 
 export function ActionMenu({

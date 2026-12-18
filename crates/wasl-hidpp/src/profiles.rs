@@ -18,6 +18,8 @@ pub enum RemapAction {
     Default,
     KeyCombo { keys: Vec<String> },
     Command { cmd: String },
+    /// The key or button does nothing at all
+    Disabled,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
