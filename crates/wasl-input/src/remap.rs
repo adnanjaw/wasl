@@ -147,6 +147,9 @@ impl HeldScrolls {
             let (EV_KEY, Some(Action::Scroll { amount })) = (type_, remaps.get(&code)) else {
                 continue;
             };
+            if value == 2 {
+                continue; // a keyboard's own repeat: the key is still held
+            }
             self.held.retain(|&(held, ..)| held != code);
             if value == 1 {
                 self.held.push((code, *amount, now + SCROLL_REPEAT_DELAY));
@@ -274,6 +277,19 @@ mod tests {
         // Other keys and buttons are not held scrolls
         held.update(&r, &[(EV_KEY, BTN_MIDDLE, 1), (0x02, BTN_SIDE, 1)], t1);
         assert_eq!(held.wait(t1), None);
+    }
+
+    #[test]
+    fn a_held_key_keeps_scrolling_through_the_keyboards_own_repeats() {
+        // Page Down set to Scroll Down: the kernel repeats a held key (value 2), after 250 ms by default
+        let r = parse(r#"{"109": {"type": "scroll", "amount": -1}}"#).unwrap();
+        let mut held = HeldScrolls::default();
+        let t0 = Instant::now();
+        held.update(&r, &[(EV_KEY, 109, 1)], t0);
+        held.update(&r, &[(EV_KEY, 109, 2)], t0 + Duration::from_millis(250));
+        assert_eq!(keys(&held.due(t0 + SCROLL_REPEAT_DELAY)), [(REL_WHEEL, -1), (REL_WHEEL_HI_RES, -120)]);
+        held.update(&r, &[(EV_KEY, 109, 0)], t0 + SCROLL_REPEAT_DELAY);
+        assert_eq!(held.wait(t0), None);
     }
 
     #[test]
